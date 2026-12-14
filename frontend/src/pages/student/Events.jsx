@@ -1,107 +1,129 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Search, CalendarDays, MapPin, Users, ArrowRight } from 'lucide-react'
 import Card from '../../components/common/card'
 import Badge from '../../components/common/Badge'
 import Button from '../../components/common/button'
-
-const mockEvents = [
-  {
-    id: 1,
-    title: 'Tech Innovation Summit',
-    category: 'Technology',
-    date: '18 Dec 2026',
-    venue: 'Main Auditorium',
-    seats: 45,
-    description: 'Explore emerging technologies and connect with innovators.',
-  },
-  {
-    id: 2,
-    title: 'Design Thinking Workshop',
-    category: 'Workshop',
-    date: '21 Dec 2026',
-    venue: 'Seminar Hall',
-    seats: 20,
-    description: 'Learn creative problem-solving through practical activities.',
-  },
-  {
-    id: 3,
-    title: 'Annual Cultural Fest',
-    category: 'Cultural',
-    date: '26 Dec 2026',
-    venue: 'College Ground',
-    seats: 120,
-    description: 'Celebrate creativity, music, dance and campus culture.',
-  },
-  {
-    id: 4,
-    title: 'AI and Machine Learning',
-    category: 'Technology',
-    date: '29 Dec 2026',
-    venue: 'Computer Science Block',
-    seats: 35,
-    description: 'Discover practical applications of artificial intelligence.',
-  },
-  {
-    id: 5,
-    title: 'Photography Competition',
-    category: 'Competition',
-    date: '03 Jan 2027',
-    venue: 'Open Air Theatre',
-    seats: 50,
-    description: 'Showcase your perspective through the art of photography.',
-  },
-  {
-    id: 6,
-    title: 'Entrepreneurship Bootcamp',
-    category: 'Workshop',
-    date: '08 Jan 2027',
-    venue: 'Innovation Centre',
-    seats: 25,
-    description: 'Turn your ideas into actionable business concepts.',
-  },
-]
-
-const categories = [
-  'All',
-  'Technology',
-  'Workshop',
-  'Cultural',
-  'Competition',
-]
+import api from '../../api/client.js'
+import { formatDateTime, getMessage } from '../../utils/formatters.js'
 
 function Events() {
+  const [events, setEvents] = useState([])
+  const [categories, setCategories] = useState([])
   const [search, setSearch] = useState('')
-  const [category, setCategory] = useState('All')
-  const [registered, setRegistered] = useState([])
+  const [category, setCategory] = useState('all')
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [busyEventId, setBusyEventId] = useState(null)
+  const [notice, setNotice] = useState('')
+  const [registeredIds, setRegisteredIds] = useState([])
 
-  const filteredEvents = mockEvents.filter((event) => {
-    const matchesSearch = event.title.toLowerCase().includes(search.toLowerCase())
-    const matchesCategory = category === 'All' || event.category === category
+  const fetchEvents = useCallback(async () => {
+    const params = {}
+    if (search.trim()) params.q = search.trim()
+    if (category !== 'all') params.category_id = category
+    const res = await api.get('/events', { params })
+    setEvents(res.data?.data || [])
+  }, [search, category])
 
-    return matchesSearch && matchesCategory
-  })
-
-  const handleRegister = (id) => {
-    setRegistered((prev) => [...prev, id])
+  const fetchCategories = async () => {
+    try {
+      const res = await api.get('/events')
+      const unique = []
+      const seen = new Set()
+      ;(res.data?.data || []).forEach((event) => {
+        if (event.category_id && !seen.has(event.category_id)) {
+          seen.add(event.category_id)
+          unique.push({ category_id: event.category_id, category_name: event.category_name })
+        }
+      })
+      setCategories(unique)
+    } catch {
+      setCategories([])
+    }
   }
+
+  const fetchMyRegistrations = async () => {
+    try {
+      const res = await api.get('/student/registrations')
+      setRegisteredIds(
+        (res.data?.data || [])
+          .filter((item) => item.registration_status === 'confirmed')
+          .map((item) => item.event_id),
+      )
+    } catch {
+      setRegisteredIds([])
+    }
+  }
+
+  useEffect(() => {
+    let mounted = true
+    ;(async () => {
+      try {
+        await Promise.all([fetchCategories(), fetchMyRegistrations()])
+      } catch (err) {
+        if (mounted) setError(getMessage(err, 'Unable to load event filters.'))
+      }
+    })()
+    return () => { mounted = false }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    const load = async () => {
+      try {
+        setLoading(true)
+        setError('')
+        await fetchEvents()
+      } catch (err) {
+        if (active) setError(getMessage(err, 'Unable to load events.'))
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    const timer = setTimeout(load, 250)
+    return () => {
+      active = false
+      clearTimeout(timer)
+    }
+  }, [fetchEvents])
+
+  const handleRegister = async (eventId) => {
+    setNotice('')
+    setError('')
+    setBusyEventId(eventId)
+    try {
+      const res = await api.post('/student/registrations', { event_id: eventId })
+      setNotice(res.data?.message || 'Registration successful.')
+      setRegisteredIds((prev) => [...new Set([...prev, eventId])])
+      await fetchEvents()
+      await fetchMyRegistrations()
+    } catch (err) {
+      setError(getMessage(err, 'Unable to register for this event.'))
+    } finally {
+      setBusyEventId(null)
+    }
+  }
+
+  const visibleEvents = events
 
   return (
     <div className="space-y-8">
-
       <div>
         <Badge variant="info">Discover</Badge>
-        <h1 className="mt-3 text-3xl font-bold text-slate-900">
-          Explore Campus Events
-        </h1>
-        <p className="mt-2 text-slate-500">
-          Find events that interest you and reserve your spot.
-        </p>
+        <h1 className="mt-3 text-3xl font-bold text-slate-900">Explore Campus Events</h1>
+        <p className="mt-2 text-slate-500">Find events that interest you and reserve your spot.</p>
       </div>
+
+      {notice && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>
+      )}
+      {error && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>
+      )}
 
       <div className="flex flex-col gap-4 md:flex-row">
         <div className="relative flex-1">
           <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={19} />
-
           <input
             type="text"
             placeholder="Search events..."
@@ -110,92 +132,65 @@ function Events() {
             className="w-full rounded-xl border border-slate-200 bg-white py-3 pl-12 pr-4 text-sm outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100"
           />
         </div>
-
         <select
           value={category}
           onChange={(e) => setCategory(e.target.value)}
           className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none focus:border-violet-500"
         >
+          <option value="all">All categories</option>
           {categories.map((item) => (
-            <option key={item} value={item}>{item}</option>
+            <option key={item.category_id} value={item.category_id}>{item.category_name}</option>
           ))}
         </select>
       </div>
 
-      <div className="flex items-center justify-between">
-        <p className="text-sm text-slate-500">
-          Showing <span className="font-semibold text-slate-900">{filteredEvents.length}</span> events
-        </p>
-      </div>
-
-      <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
-
-        {filteredEvents.map((event) => {
-          const isRegistered = registered.includes(event.id)
-
-          return (
-            <Card key={event.id} className="flex flex-col transition hover:-translate-y-1 hover:shadow-md">
-
-              <div className="mb-5 flex items-center justify-between">
-                <Badge variant="info">{event.category}</Badge>
-                <CalendarDays size={20} className="text-violet-500" />
-              </div>
-
-              <h2 className="text-lg font-bold text-slate-900">
-                {event.title}
-              </h2>
-
-              <p className="mt-2 min-h-12 text-sm leading-6 text-slate-500">
-                {event.description}
-              </p>
-
-              <div className="mt-5 space-y-3 border-t border-slate-100 pt-5 text-sm text-slate-500">
-
-                <div className="flex items-center gap-3">
-                  <CalendarDays size={17} />
-                  {event.date}
+      {loading ? (
+        <div className="rounded-xl border border-slate-200 bg-white p-10 text-center text-slate-500">Loading events...</div>
+      ) : visibleEvents.length === 0 ? (
+        <div className="rounded-xl border border-slate-200 bg-white p-10 text-center text-slate-500">No published events found.</div>
+      ) : (
+        <div className="grid gap-5 lg:grid-cols-2">
+          {visibleEvents.map((event) => {
+            const alreadyRegistered = registeredIds.includes(event.event_id)
+            return (
+              <Card key={event.event_id} className="border border-slate-200/80 bg-white p-6">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <Badge variant="info">{event.category_name || 'Event'}</Badge>
+                    <h2 className="mt-3 text-xl font-bold text-slate-900">{event.title}</h2>
+                    <p className="mt-2 text-sm text-slate-500">{event.description}</p>
+                  </div>
+                  <Badge variant={event.available_seats > 0 ? 'success' : 'danger'}>
+                    {event.available_seats > 0 ? `${event.available_seats} seats` : 'Full'}
+                  </Badge>
                 </div>
 
-                <div className="flex items-center gap-3">
-                  <MapPin size={17} />
-                  {event.venue}
+                <div className="mt-5 flex flex-wrap gap-4 text-sm text-slate-500">
+                  <span className="flex items-center gap-2"><CalendarDays size={16} /> {formatDateTime(event.starts_at)}</span>
+                  <span className="flex items-center gap-2"><MapPin size={16} /> {event.venue_name || 'Venue'}</span>
+                  <span className="flex items-center gap-2"><Users size={16} /> {event.registered_count}/{event.max_capacity}</span>
                 </div>
 
-                <div className="flex items-center gap-3">
-                  <Users size={17} />
-                  {event.seats} seats available
+                <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-4">
+                  <span className="text-xs text-slate-400">{formatDateTime(event.ends_at)}</span>
+                  <Button
+                    onClick={() => handleRegister(event.event_id)}
+                    disabled={busyEventId === event.event_id || alreadyRegistered || event.available_seats <= 0}
+                  >
+                    {alreadyRegistered
+                      ? 'Registered'
+                      : busyEventId === event.event_id
+                        ? 'Registering...'
+                        : event.available_seats <= 0
+                          ? 'Event Full'
+                          : 'Register'} <ArrowRight size={16} className="ml-2 inline" />
+                  </Button>
                 </div>
-
-              </div>
-
-              <div className="mt-6">
-                <Button
-                  className="w-full"
-                  variant={isRegistered ? 'secondary' : 'primary'}
-                  disabled={isRegistered}
-                  onClick={() => handleRegister(event.id)}
-                >
-                  {isRegistered ? 'Registered' : 'Register Now'}
-                  {!isRegistered && <ArrowRight size={16} className="ml-2 inline" />}
-                </Button>
-              </div>
-
-            </Card>
-          )
-        })}
-
-      </div>
-
-      {filteredEvents.length === 0 && (
-        <Card className="py-12 text-center">
-          <Search size={32} className="mx-auto text-slate-300" />
-          <h3 className="mt-4 font-semibold text-slate-800">No events found</h3>
-          <p className="mt-2 text-sm text-slate-500">
-            Try changing your search or category.
-          </p>
-        </Card>
+              </Card>
+            )
+          })}
+        </div>
       )}
-
     </div>
   )
 }

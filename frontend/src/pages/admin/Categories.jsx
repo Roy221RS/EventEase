@@ -1,105 +1,107 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Plus, Search, Pencil, Trash2, X, Tag } from 'lucide-react'
-
-const initialCategories = [
-  { id: 1, name: 'Technology', description: 'Technical events and hackathons', count: 8 },
-  { id: 2, name: 'Cultural', description: 'Cultural festivals and performances', count: 5 },
-  { id: 3, name: 'Sports', description: 'Sports competitions and activities', count: 4 },
-  { id: 4, name: 'Workshop', description: 'Learning and skill development', count: 6 },
-  { id: 5, name: 'Academic', description: 'Academic seminars and conferences', count: 3 },
-]
+import api from '../../api/client.js'
+import { getMessage } from '../../utils/formatters.js'
 
 function Categories() {
-  const [categories, setCategories] = useState(initialCategories)
+  const [categories, setCategories] = useState([])
   const [search, setSearch] = useState('')
   const [showModal, setShowModal] = useState(false)
   const [editing, setEditing] = useState(null)
-  const [form, setForm] = useState({ name: '', description: '' })
+  const [form, setForm] = useState({ category_name: '', description: '' })
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [loading, setLoading] = useState(true)
 
-  const filtered = categories.filter(category =>
-    category.name.toLowerCase().includes(search.toLowerCase())
-  )
+  const load = useCallback(async () => {
+    const res = await api.get('/admin/categories')
+    setCategories(res.data?.data || [])
+  }, [])
+
+  useEffect(() => {
+    let mounted = true
+    ;(async () => {
+      try {
+        setLoading(true)
+        await load()
+      } catch (err) {
+        if (mounted) setError(getMessage(err, 'Unable to load categories.'))
+      } finally {
+        if (mounted) setLoading(false)
+      }
+    })()
+    return () => { mounted = false }
+  }, [load])
 
   const openModal = (category = null) => {
     setEditing(category)
     setForm(category
-      ? { name: category.name, description: category.description }
-      : { name: '', description: '' }
-    )
+      ? { category_name: category.category_name, description: category.description || '' }
+      : { category_name: '', description: '' })
+    setError('')
     setShowModal(true)
   }
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
-
-    if (editing) {
-      setCategories(categories.map(category =>
-        category.id === editing.id
-          ? { ...category, ...form }
-          : category
-      ))
-    } else {
-      setCategories([...categories, {
-        id: Date.now(),
-        ...form,
-        count: 0,
-      }])
-    }
-
-    setShowModal(false)
-  }
-
-  const removeCategory = (id) => {
-    if (window.confirm('Delete this category?')) {
-      setCategories(categories.filter(category => category.id !== id))
+    setError('')
+    try {
+      if (editing) {
+        const res = await api.patch(`/admin/categories/${editing.category_id}`, form)
+        setNotice(res.data?.message || 'Category updated.')
+      } else {
+        const res = await api.post('/admin/categories', form)
+        setNotice(res.data?.message || 'Category created.')
+      }
+      await load()
+      setShowModal(false)
+    } catch (err) {
+      setError(getMessage(err, 'Unable to save category.'))
     }
   }
+
+  const removeCategory = async (id) => {
+    if (!window.confirm('Delete this category?')) return
+    setError('')
+    try {
+      const res = await api.delete(`/admin/categories/${id}`)
+      setNotice(res.data?.message || 'Category deleted.')
+      await load()
+    } catch (err) {
+      setError(getMessage(err, 'Unable to delete category.'))
+    }
+  }
+
+  const filtered = categories.filter((category) =>
+    category.category_name.toLowerCase().includes(search.toLowerCase()),
+  )
 
   return (
-    <div className="min-h-screen bg-slate-50 p-5 md:p-8">
-
-      <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
+    <div className="space-y-7">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <p className="text-sm font-semibold text-violet-600">EVENT ORGANIZATION</p>
           <h1 className="mt-1 text-3xl font-bold text-slate-900">Categories</h1>
-          <p className="mt-2 text-sm text-slate-500">
-            Organize events into meaningful categories.
-          </p>
+          <p className="mt-2 text-sm text-slate-500">Organize events into meaningful categories.</p>
         </div>
-
-        <button
-          onClick={() => openModal()}
-          className="flex items-center gap-2 rounded-xl bg-violet-600 px-5 py-3 text-sm font-semibold text-white hover:bg-violet-700"
-        >
+        <button onClick={() => openModal()} className="flex items-center gap-2 rounded-xl bg-violet-600 px-5 py-3 text-sm font-semibold text-white hover:bg-violet-700">
           <Plus size={18} /> Add Category
         </button>
       </div>
 
-      <div className="mb-6 grid gap-4 sm:grid-cols-2">
-        <div className="rounded-2xl border border-slate-200 bg-white p-5">
-          <Tag className="text-violet-600" size={22} />
-          <p className="mt-4 text-sm text-slate-500">Total Categories</p>
-          <h2 className="mt-1 text-3xl font-bold">{categories.length}</h2>
-        </div>
+      {notice && <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>}
+      {error && <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-5">
-          <Tag className="text-emerald-600" size={22} />
-          <p className="mt-4 text-sm text-slate-500">Events Categorized</p>
-          <h2 className="mt-1 text-3xl font-bold">
-            {categories.reduce((total, category) => total + category.count, 0)}
-          </h2>
-        </div>
+      <div className="rounded-2xl border border-slate-200 bg-white p-5">
+        <Tag className="text-violet-600" size={22} />
+        <p className="mt-4 text-sm text-slate-500">Total Categories</p>
+        <h2 className="mt-1 text-3xl font-bold">{categories.length}</h2>
       </div>
 
-      <div className="mb-5 rounded-2xl border border-slate-200 bg-white p-4">
+      <div className="rounded-2xl border border-slate-200 bg-white p-4">
         <div className="relative max-w-md">
           <Search size={18} className="absolute left-3 top-3 text-slate-400" />
-          <input
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            placeholder="Search categories..."
-            className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-4 text-sm outline-none focus:border-violet-500"
-          />
+          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search categories..." className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-4 text-sm outline-none focus:border-violet-500" />
         </div>
       </div>
 
@@ -107,52 +109,25 @@ function Categories() {
         <div className="overflow-x-auto">
           <table className="w-full text-left">
             <thead className="bg-slate-50 text-xs uppercase text-slate-400">
-              <tr>
-                <th className="px-5 py-4">Category</th>
-                <th className="px-5 py-4">Description</th>
-                <th className="px-5 py-4">Events</th>
-                <th className="px-5 py-4">Actions</th>
-              </tr>
+              <tr><th className="px-5 py-4">Category</th><th className="px-5 py-4">Description</th><th className="px-5 py-4">Actions</th></tr>
             </thead>
-
             <tbody>
-              {filtered.map(category => (
-                <tr key={category.id} className="border-t border-slate-100">
-                  <td className="px-5 py-4 font-semibold text-slate-800">
-                    {category.name}
-                  </td>
-                  <td className="px-5 py-4 text-sm text-slate-500">
-                    {category.description}
-                  </td>
-                  <td className="px-5 py-4 text-sm font-semibold">
-                    {category.count}
-                  </td>
+              {loading ? (
+                <tr><td colSpan="3" className="py-10 text-center text-slate-400">Loading categories...</td></tr>
+              ) : filtered.length === 0 ? (
+                <tr><td colSpan="3" className="py-10 text-center text-slate-400">No categories found.</td></tr>
+              ) : filtered.map((category) => (
+                <tr key={category.category_id} className="border-t border-slate-100">
+                  <td className="px-5 py-4 font-semibold text-slate-800">{category.category_name}</td>
+                  <td className="px-5 py-4 text-sm text-slate-500">{category.description}</td>
                   <td className="px-5 py-4">
                     <div className="flex gap-2">
-                      <button
-                        onClick={() => openModal(category)}
-                        className="rounded-lg bg-violet-50 p-2 text-violet-600"
-                      >
-                        <Pencil size={16} />
-                      </button>
-                      <button
-                        onClick={() => removeCategory(category.id)}
-                        className="rounded-lg bg-red-50 p-2 text-red-500"
-                      >
-                        <Trash2 size={16} />
-                      </button>
+                      <button onClick={() => openModal(category)} className="rounded-lg bg-violet-50 p-2 text-violet-600"><Pencil size={16} /></button>
+                      <button onClick={() => removeCategory(category.category_id)} className="rounded-lg bg-red-50 p-2 text-red-500"><Trash2 size={16} /></button>
                     </div>
                   </td>
                 </tr>
               ))}
-
-              {filtered.length === 0 && (
-                <tr>
-                  <td colSpan="4" className="py-10 text-center text-slate-400">
-                    No categories found.
-                  </td>
-                </tr>
-              )}
             </tbody>
           </table>
         </div>
@@ -160,42 +135,18 @@ function Categories() {
 
       {showModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <form
-            onSubmit={handleSubmit}
-            className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6"
-          >
+          <form onSubmit={handleSubmit} className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6">
             <div className="flex items-center justify-between">
-              <h2 className="text-xl font-bold">
-                {editing ? 'Edit Category' : 'Add Category'}
-              </h2>
-              <button type="button" onClick={() => setShowModal(false)}>
-                <X size={22} />
-              </button>
+              <h2 className="text-xl font-bold">{editing ? 'Edit Category' : 'Add Category'}</h2>
+              <button type="button" onClick={() => setShowModal(false)}><X size={22} /></button>
             </div>
-
-            <input
-              required
-              placeholder="Category Name"
-              value={form.name}
-              onChange={e => setForm({ ...form, name: e.target.value })}
-              className="w-full rounded-xl border p-3 text-sm outline-none focus:border-violet-500"
-            />
-
-            <textarea
-              required
-              placeholder="Description"
-              value={form.description}
-              onChange={e => setForm({ ...form, description: e.target.value })}
-              className="w-full rounded-xl border p-3 text-sm outline-none focus:border-violet-500"
-            />
-
-            <button className="w-full rounded-xl bg-violet-600 py-3 font-semibold text-white hover:bg-violet-700">
-              Save Category
-            </button>
+            <input required placeholder="Category Name" value={form.category_name} onChange={(e) => setForm({ ...form, category_name: e.target.value })} className="w-full rounded-xl border p-3 text-sm outline-none focus:border-violet-500" />
+            <textarea placeholder="Description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="w-full rounded-xl border p-3 text-sm outline-none focus:border-violet-500" />
+            {error && <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</div>}
+            <button className="w-full rounded-xl bg-violet-600 py-3 font-semibold text-white hover:bg-violet-700">Save Category</button>
           </form>
         </div>
       )}
-
     </div>
   )
 }

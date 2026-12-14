@@ -1,15 +1,5 @@
-import { useState } from 'react'
-import {
-  CalendarDays,
-  Users,
-  Ticket,
-  TrendingUp,
-  Download,
-  CheckCircle,
-  Clock,
-  XCircle,
-} from 'lucide-react'
-
+import { useEffect, useState } from 'react'
+import { CalendarDays, Users, Ticket, TrendingUp, Download } from 'lucide-react'
 import {
   ResponsiveContainer,
   BarChart,
@@ -23,440 +13,171 @@ import {
   Cell,
   Legend,
 } from 'recharts'
+import Card from '../../components/common/card.jsx'
+import api from '../../api/client.js'
+import { getMessage } from '../../utils/formatters.js'
 
-const reportData = {
-  'Last 3 Months': [
-    { month: 'Oct', registrations: 70 },
-    { month: 'Nov', registrations: 95 },
-    { month: 'Dec', registrations: 115 },
-  ],
-
-  'Last 6 Months': [
-    { month: 'Jul', registrations: 35 },
-    { month: 'Aug', registrations: 45 },
-    { month: 'Sep', registrations: 60 },
-    { month: 'Oct', registrations: 70 },
-    { month: 'Nov', registrations: 95 },
-    { month: 'Dec', registrations: 115 },
-  ],
-
-  'This Year': [
-    { month: 'Jan', registrations: 15 },
-    { month: 'Feb', registrations: 20 },
-    { month: 'Mar', registrations: 25 },
-    { month: 'Apr', registrations: 30 },
-    { month: 'May', registrations: 35 },
-    { month: 'Jun', registrations: 40 },
-    { month: 'Jul', registrations: 35 },
-    { month: 'Aug', registrations: 45 },
-    { month: 'Sep', registrations: 60 },
-    { month: 'Oct', registrations: 70 },
-    { month: 'Nov', registrations: 95 },
-    { month: 'Dec', registrations: 115 },
-  ],
-
-  'All Time': [
-    { month: 'Jul', registrations: 35 },
-    { month: 'Aug', registrations: 45 },
-    { month: 'Sep', registrations: 60 },
-    { month: 'Oct', registrations: 70 },
-    { month: 'Nov', registrations: 95 },
-    { month: 'Dec', registrations: 115 },
-  ],
-}
-
-const eventData = [
-  { name: 'TechFest', registrations: 130 },
-  { name: 'Hackathon', registrations: 110 },
-  { name: 'Cultural Night', registrations: 100 },
-  { name: 'Workshop', registrations: 80 },
-]
-
-const COLORS = ['#7c3aed', '#f59e0b', '#ef4444']
+const COLORS = ['#7c3aed', '#f59e0b', '#ef4444', '#10b981', '#3b82f6']
 
 function Reports() {
-  const [period, setPeriod] = useState('Last 6 Months')
+  const [reports, setReports] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
 
-  const monthlyData = reportData[period]
+  useEffect(() => {
+    let mounted = true
+    ;(async () => {
+      try {
+        const res = await api.get('/admin/reports')
+        if (mounted) setReports(res.data?.data || null)
+      } catch (err) {
+        if (mounted) setError(getMessage(err, 'Unable to load reports.'))
+      } finally {
+        if (mounted) setLoading(false)
+      }
+    })()
+    return () => { mounted = false }
+  }, [])
 
-  const totalRegistrations = monthlyData.reduce(
-    (sum, item) => sum + item.registrations,
-    0
-  )
+  if (loading) return <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-slate-500">Loading reports...</div>
+  if (error) return <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-red-700">{error}</div>
 
-  const totalEvents = 24
-  const totalStudents = 850
-  const attendanceRate = 82
+  const popular = reports?.popular_events || []
+  const departments = reports?.registrations_by_department || []
+  const attendance = reports?.attendance_percentage || []
+  const feedback = reports?.average_feedback || []
+  const upcoming = reports?.upcoming_events_with_remaining_seats || []
+  const emptyEvents = reports?.events_with_no_registrations || []
 
-  const confirmed = Math.round(totalRegistrations * 0.68)
-  const pending = Math.round(totalRegistrations * 0.2)
-  const cancelled = totalRegistrations - confirmed - pending
-
-  const statusData = [
-    { name: 'Confirmed', value: confirmed },
-    { name: 'Pending', value: pending },
-    { name: 'Cancelled', value: cancelled },
-  ]
+  const popularChart = popular.map((item) => ({
+    name: item.title.length > 14 ? `${item.title.slice(0, 14)}…` : item.title,
+    registrations: Number(item.confirmed_registrations || 0),
+  }))
+  const departmentChart = departments.map((item) => ({ name: item.department, value: Number(item.confirmed_registrations || 0) }))
+  const feedbackChart = feedback.map((item) => ({ name: item.title.length > 12 ? `${item.title.slice(0, 12)}…` : item.title, rating: Number(item.average_rating || 0) }))
 
   const handleExport = () => {
-    const csvRows = [
-      ['Event', 'Registrations'],
-      ...eventData.map((event) => [
-        event.name,
-        event.registrations,
-      ]),
+    const rows = [
+      ['Report', 'Name', 'Value'],
+      ...popular.map((item) => ['Popular Event', item.title, item.confirmed_registrations]),
+      ...departments.map((item) => ['Registrations by Department', item.department, item.confirmed_registrations]),
+      ...feedback.map((item) => ['Average Feedback', item.title, item.average_rating]),
     ]
-
-    const csvContent = csvRows
-      .map((row) => row.join(','))
-      .join('\n')
-
-    const blob = new Blob([csvContent], {
-      type: 'text/csv;charset=utf-8;',
-    })
-
+    const content = rows.map((row) => row.join(',')).join('\n')
+    const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
-
     link.href = url
-    link.download = 'eventease-report.csv'
-
+    link.download = 'eventease-reports.csv'
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)
-
     URL.revokeObjectURL(url)
   }
 
   return (
     <div className="space-y-7">
-
-      {/* Header */}
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
-          <p className="text-sm font-medium text-violet-600">
-            Administration / Reports
-          </p>
-
-          <h1 className="mt-2 text-3xl font-bold text-slate-900">
-            Reports & Analytics
-          </h1>
-
-          <p className="mt-2 text-sm text-slate-500">
-            Track event performance and registration trends.
-          </p>
+          <p className="text-sm font-medium text-violet-600">Administration / Reports</p>
+          <h1 className="mt-2 text-3xl font-bold text-slate-900">Reports & Analytics</h1>
+          <p className="mt-2 text-sm text-slate-500">Live SQL report data from the EventEase database.</p>
         </div>
-
-        <button
-          onClick={handleExport}
-          className="flex items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-violet-700"
-        >
-          <Download size={18} />
-          Export Report
-        </button>
+        <button onClick={handleExport} className="flex items-center gap-2 rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"><Download size={16} /> Export CSV</button>
       </div>
 
-      {/* Period Filter */}
-      <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3">
-          <div className="rounded-xl bg-violet-50 p-3 text-violet-600">
-            <CalendarDays size={20} />
-          </div>
-
-          <div>
-            <h2 className="font-semibold text-slate-900">
-              Report Overview
-            </h2>
-
-            <p className="text-xs text-slate-500">
-              View platform performance statistics.
-            </p>
-          </div>
-        </div>
-
-        <select
-          value={period}
-          onChange={(e) => setPeriod(e.target.value)}
-          className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none focus:border-violet-500"
-        >
-          <option>Last 3 Months</option>
-          <option>Last 6 Months</option>
-          <option>This Year</option>
-          <option>All Time</option>
-        </select>
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Card className="border border-slate-200 bg-white p-5"><p className="text-sm text-slate-500">Top Event Registrations</p><h2 className="mt-3 text-3xl font-bold text-violet-600">{popular[0]?.confirmed_registrations || 0}</h2></Card>
+        <Card className="border border-slate-200 bg-white p-5"><p className="text-sm text-slate-500">Departments</p><h2 className="mt-3 text-3xl font-bold text-blue-600">{departments.length}</h2></Card>
+        <Card className="border border-slate-200 bg-white p-5"><p className="text-sm text-slate-500">Completed Events</p><h2 className="mt-3 text-3xl font-bold text-emerald-600">{attendance.length}</h2></Card>
+        <Card className="border border-slate-200 bg-white p-5"><p className="text-sm text-slate-500">Upcoming With Seats</p><h2 className="mt-3 text-3xl font-bold text-orange-600">{upcoming.length}</h2></Card>
       </div>
 
-      {/* Statistics */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-
-        <div className="rounded-2xl border border-slate-200 bg-white p-5">
-          <div className="flex items-center justify-between">
-            <p className="text-sm text-slate-500">
-              Total Registrations
-            </p>
-            <Ticket size={21} className="text-violet-600" />
-          </div>
-
-          <h2 className="mt-3 text-3xl font-bold text-slate-900">
-            {totalRegistrations}
-          </h2>
-
-          <p className="mt-2 flex items-center gap-1 text-xs text-emerald-600">
-            <TrendingUp size={14} />
-            {period}
-          </p>
-        </div>
-
-        <div className="rounded-2xl border border-slate-200 bg-white p-5">
-          <div className="flex items-center justify-between">
-            <p className="text-sm text-slate-500">Total Events</p>
-            <CalendarDays size={21} className="text-blue-600" />
-          </div>
-
-          <h2 className="mt-3 text-3xl font-bold text-slate-900">
-            {totalEvents}
-          </h2>
-
-          <p className="mt-2 text-xs text-slate-500">
-            Events organised
-          </p>
-        </div>
-
-        <div className="rounded-2xl border border-slate-200 bg-white p-5">
-          <div className="flex items-center justify-between">
-            <p className="text-sm text-slate-500">
-              Registered Students
-            </p>
-            <Users size={21} className="text-emerald-600" />
-          </div>
-
-          <h2 className="mt-3 text-3xl font-bold text-slate-900">
-            {totalStudents}
-          </h2>
-
-          <p className="mt-2 text-xs text-slate-500">
-            Active platform users
-          </p>
-        </div>
-
-        <div className="rounded-2xl border border-slate-200 bg-white p-5">
-          <div className="flex items-center justify-between">
-            <p className="text-sm text-slate-500">
-              Attendance Rate
-            </p>
-            <CheckCircle size={21} className="text-amber-600" />
-          </div>
-
-          <h2 className="mt-3 text-3xl font-bold text-slate-900">
-            {attendanceRate}%
-          </h2>
-
-          <p className="mt-2 text-xs text-slate-500">
-            Average event attendance
-          </p>
-        </div>
-
-      </div>
-
-      {/* Charts */}
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
-
-        {/* Registration Trends */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 xl:col-span-2">
-          <div className="mb-6">
-            <h2 className="font-bold text-slate-900">
-              Registration Trends
-            </h2>
-
-            <p className="mt-1 text-sm text-slate-500">
-              Monthly registration activity
-            </p>
-          </div>
-
-          <div className="h-72">
+      <div className="grid gap-6 xl:grid-cols-2">
+        <Card className="border border-slate-200 bg-white p-6">
+          <div className="flex items-center gap-2"><TrendingUp size={20} className="text-violet-600" /><h2 className="text-lg font-bold">Most Popular Events</h2></div>
+          <div className="mt-5 h-72">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={monthlyData}>
-                <CartesianGrid
-                  strokeDasharray="3 3"
-                  vertical={false}
-                  stroke="#e2e8f0"
-                />
-
-                <XAxis
-                  dataKey="month"
-                  axisLine={false}
-                  tickLine={false}
-                  tick={{ fill: '#64748b', fontSize: 12 }}
-                />
-
-                <YAxis
-                  axisLine={false}
-                  tickLine={false}
-                  tick={{ fill: '#64748b', fontSize: 12 }}
-                />
-
-                <Tooltip
-                  cursor={{ fill: '#f5f3ff' }}
-                  contentStyle={{
-                    borderRadius: '12px',
-                    border: '1px solid #e2e8f0',
-                  }}
-                />
-
-                <Bar
-                  dataKey="registrations"
-                  name="Registrations"
-                  fill="#7c3aed"
-                  radius={[6, 6, 0, 0]}
-                  barSize={35}
-                />
+              <BarChart data={popularChart} margin={{ top: 5, right: 20, left: 0, bottom: 5 }}>
+                <CartesianGrid strokeDasharray="3 3" />
+                <XAxis dataKey="name" tick={{ fontSize: 10 }} />
+                <YAxis allowDecimals={false} />
+                <Tooltip />
+                <Bar dataKey="registrations" fill="#7c3aed" radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
-        </div>
+        </Card>
 
-        {/* Registration Status */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-6">
-          <div className="mb-4">
-            <h2 className="font-bold text-slate-900">
-              Registration Status
-            </h2>
-
-            <p className="mt-1 text-sm text-slate-500">
-              Registration distribution
-            </p>
-          </div>
-
-          <div className="h-64">
+        <Card className="border border-slate-200 bg-white p-6">
+          <div className="flex items-center gap-2"><Users size={20} className="text-blue-600" /><h2 className="text-lg font-bold">Registrations by Department</h2></div>
+          <div className="mt-5 h-72">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
-                <Pie
-                  data={statusData}
-                  cx="50%"
-                  cy="50%"
-                  innerRadius={55}
-                  outerRadius={85}
-                  paddingAngle={4}
-                  dataKey="value"
-                  nameKey="name"
-                >
-                  {statusData.map((entry, index) => (
-                    <Cell
-                      key={entry.name}
-                      fill={COLORS[index]}
-                    />
-                  ))}
+                <Pie data={departmentChart} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={90} label>
+                  {departmentChart.map((entry, index) => <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />)}
                 </Pie>
-
-                <Tooltip />
-                <Legend
-                  verticalAlign="bottom"
-                  iconType="circle"
-                  iconSize={8}
-                />
+                <Tooltip /><Legend />
               </PieChart>
             </ResponsiveContainer>
           </div>
-        </div>
-
+        </Card>
       </div>
 
-      {/* Event Performance */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-6">
-        <div className="mb-6">
-          <h2 className="font-bold text-slate-900">
-            Event Performance
-          </h2>
-
-          <p className="mt-1 text-sm text-slate-500">
-            Registration comparison across popular events.
-          </p>
-        </div>
-
-        <div className="space-y-5">
-          {eventData.map((event) => {
-            const percentage = Math.round(
-              (event.registrations / 130) * 100
-            )
-
-            return (
-              <div key={event.name}>
-                <div className="mb-2 flex items-center justify-between">
-                  <span className="text-sm font-medium text-slate-700">
-                    {event.name}
-                  </span>
-
-                  <span className="text-sm font-semibold text-slate-900">
-                    {event.registrations} registrations
-                  </span>
-                </div>
-
-                <div className="h-2.5 overflow-hidden rounded-full bg-slate-100">
-                  <div
-                    className="h-full rounded-full bg-violet-600 transition-all"
-                    style={{ width: `${percentage}%` }}
-                  />
-                </div>
+      <div className="grid gap-6 xl:grid-cols-2">
+        <Card className="border border-slate-200 bg-white p-6">
+          <div className="flex items-center gap-2"><CalendarDays size={20} className="text-emerald-600" /><h2 className="text-lg font-bold">Attendance % (Completed Events)</h2></div>
+          <div className="mt-5 space-y-3">
+            {attendance.map((item) => (
+              <div key={item.event_id} className="flex items-center justify-between gap-4 border-b border-slate-100 pb-3">
+                <div><p className="font-semibold text-slate-800">{item.title}</p><p className="text-xs text-slate-400">{item.present_count}/{item.confirmed_registrations} present</p></div>
+                <span className="text-lg font-bold text-emerald-600">{item.attendance_percentage}%</span>
               </div>
-            )
-          })}
-        </div>
+            ))}
+          </div>
+        </Card>
+
+        <Card className="border border-slate-200 bg-white p-6">
+          <div className="flex items-center gap-2"><Ticket size={20} className="text-orange-600" /><h2 className="text-lg font-bold">Average Feedback Rating</h2></div>
+          <div className="mt-5 h-64">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={feedbackChart} margin={{ top: 5, right: 20, left: 0, bottom: 5 }}>
+                <CartesianGrid strokeDasharray="3 3" />
+                <XAxis dataKey="name" tick={{ fontSize: 10 }} />
+                <YAxis domain={[0, 5]} />
+                <Tooltip />
+                <Bar dataKey="rating" fill="#f59e0b" radius={[6, 6, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </Card>
       </div>
 
-      {/* Registration Summary */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-6">
-        <h2 className="font-bold text-slate-900">
-          Registration Summary
-        </h2>
-
-        <p className="mt-1 text-sm text-slate-500">
-          Registration breakdown for {period.toLowerCase()}.
-        </p>
-
-        <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-3">
-
-          <div className="flex items-center gap-3">
-            <div className="rounded-xl bg-emerald-50 p-3 text-emerald-600">
-              <CheckCircle size={21} />
-            </div>
-
-            <div>
-              <p className="text-xs text-slate-500">Confirmed</p>
-              <p className="text-xl font-bold text-slate-900">
-                {confirmed}
-              </p>
-            </div>
+      <div className="grid gap-6 xl:grid-cols-2">
+        <Card className="border border-slate-200 bg-white p-6">
+          <h2 className="text-lg font-bold">Upcoming Events With Remaining Seats</h2>
+          <div className="mt-5 space-y-3">
+            {upcoming.map((item) => (
+              <div key={item.event_id} className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div><p className="font-semibold text-slate-800">{item.title}</p><p className="text-xs text-slate-400">{item.category_name}</p></div>
+                <span className="font-bold text-violet-600">{item.remaining_seats} seats</span>
+              </div>
+            ))}
           </div>
+        </Card>
 
-          <div className="flex items-center gap-3">
-            <div className="rounded-xl bg-amber-50 p-3 text-amber-600">
-              <Clock size={21} />
-            </div>
-
-            <div>
-              <p className="text-xs text-slate-500">Pending</p>
-              <p className="text-xl font-bold text-slate-900">
-                {pending}
-              </p>
-            </div>
+        <Card className="border border-slate-200 bg-white p-6">
+          <h2 className="text-lg font-bold">Events With No Registrations</h2>
+          <div className="mt-5 space-y-3">
+            {emptyEvents.length === 0 ? <p className="text-sm text-slate-400">No events without registrations.</p> : emptyEvents.map((item) => (
+              <div key={item.event_id} className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div><p className="font-semibold text-slate-800">{item.title}</p><p className="text-xs text-slate-400">{item.category_name}</p></div>
+                <span className="text-xs font-semibold uppercase text-slate-500">{item.status}</span>
+              </div>
+            ))}
           </div>
-
-          <div className="flex items-center gap-3">
-            <div className="rounded-xl bg-red-50 p-3 text-red-600">
-              <XCircle size={21} />
-            </div>
-
-            <div>
-              <p className="text-xs text-slate-500">Cancelled</p>
-              <p className="text-xl font-bold text-slate-900">
-                {cancelled}
-              </p>
-            </div>
-          </div>
-
-        </div>
+        </Card>
       </div>
-
     </div>
   )
 }

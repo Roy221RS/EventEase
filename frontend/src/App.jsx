@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 
 // Authentication
 import Login from './pages/auth/Login.jsx'
+import ProtectedRoute from './routes/ProtectedRoute.jsx'
 
 // Layouts
 import StudentLayout from './layouts/studentlayout.jsx'
@@ -22,21 +23,6 @@ import AdminRegistrations from './pages/admin/Registration.jsx'
 import Attendance from './pages/admin/Attendance.jsx'
 import Reports from './pages/admin/Reports.jsx'
 
-// Temporary Admin Pages
-function ComingSoon({ title }) {
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center">
-      <h1 className="text-2xl font-bold text-slate-900">
-        {title}
-      </h1>
-
-      <p className="mt-2 text-slate-500">
-        This section is under development.
-      </p>
-    </div>
-  )
-}
-
 function App() {
   return (
     <BrowserRouter>
@@ -55,6 +41,7 @@ function App() {
         />
 
         {/* Student Portal */}
+        <Route element={<ProtectedRoute allowedRole="student" />}>
         <Route path="/student" element={<StudentLayout />}>
 
           <Route
@@ -83,8 +70,10 @@ function App() {
           />
 
         </Route>
+        </Route>
 
         {/* Admin Portal */}
+        <Route element={<ProtectedRoute allowedRole="admin" />}>
         <Route path="/admin" element={<AdminLayout />}>
 
           <Route
@@ -110,6 +99,7 @@ function App() {
 
          <Route path="reports" element={<Reports />} />
 
+        </Route>
         </Route>
 
         {/* Invalid Routes */}

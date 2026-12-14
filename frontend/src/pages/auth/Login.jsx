@@ -1,26 +1,56 @@
-import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { GraduationCap, Mail, Lock, ArrowRight } from 'lucide-react'
 import Button from '../../components/common/button.jsx'
+import api from '../../api/client.js'
+import { getRole, isLoggedIn, setAuth } from '../../utils/auth.js'
 
 function Login() {
   const [role, setRole] = useState('student')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
   const navigate = useNavigate()
 
-  const handleLogin = (e) => {
+  useEffect(() => {
+    if (isLoggedIn()) {
+      const existingRole = getRole()
+      navigate(existingRole === 'admin' ? '/admin/dashboard' : '/student/dashboard', { replace: true })
+    }
+  }, [navigate])
+
+  const handleLogin = async (e) => {
     e.preventDefault()
+    setError('')
 
     if (!email || !password) {
-      alert('Please enter your email and password.')
+      setError('Please enter your email and password.')
       return
     }
 
-    // Temporary frontend navigation until backend authentication is ready.
-    localStorage.setItem('userRole', role)
+    try {
+      setLoading(true)
+      const res = await api.post('/auth/login', { email: email.trim(), password })
+      const payload = res.data?.data
+      const userRole = payload?.role
+      const token = payload?.access_token
+      const user = payload?.user
 
-    navigate(role === 'admin' ? '/admin/dashboard' : '/student/dashboard')
+      if (!token || !userRole) {
+        setError('Login failed: invalid server response.')
+        return
+      }
+
+      // If user selected a role that doesn't match the account, respect the real role.
+      setAuth({ accessToken: token, role: userRole, user })
+      navigate(userRole === 'admin' ? '/admin/dashboard' : '/student/dashboard', { replace: true })
+    } catch (err) {
+      const msg = err?.response?.data?.message || 'Unable to sign in. Please try again.'
+      setError(msg)
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (
@@ -110,8 +140,14 @@ function Login() {
               </div>
             </div>
 
-            <Button type="submit" className="w-full">
-              Sign In <ArrowRight size={16} className="ml-2 inline" />
+            {error && (
+              <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                {error}
+              </div>
+            )}
+
+            <Button type="submit" className="w-full" disabled={loading}>
+              {loading ? 'Signing in...' : 'Sign In'} <ArrowRight size={16} className="ml-2 inline" />
             </Button>
 
           </form>

@@ -15,6 +15,7 @@ import {
   Settings,
 } from 'lucide-react'
 import { useState } from 'react'
+import { clearAuth, getStoredUser } from '../utils/auth.js'
 
 const navigation = [
   { name: 'Dashboard', path: '/admin/dashboard', icon: LayoutDashboard },
@@ -29,13 +30,13 @@ const navigation = [
 function AdminLayout() {
   const [menuOpen, setMenuOpen] = useState(false)
   const location = useLocation()
+  const user = getStoredUser()
 
   const currentPage =
     navigation.find((item) => item.path === location.pathname)?.name || 'Dashboard'
 
   const handleLogout = () => {
-    localStorage.removeItem('token')
-    localStorage.removeItem('userRole')
+    clearAuth()
     window.location.href = '/login'
   }
 
@@ -170,8 +171,8 @@ function AdminLayout() {
                 <ShieldCheck size={20} />
               </div>
               <div className="hidden sm:block">
-                <p className="text-sm font-bold text-slate-800">Administrator</p>
-                <p className="text-xs text-slate-400">EventEase Admin</p>
+                <p className="text-sm font-bold text-slate-800">{user?.full_name || 'Administrator'}</p>
+                <p className="text-xs text-slate-400">{user?.email || 'EventEase Admin'}</p>
               </div>
             </div>
           </div>
