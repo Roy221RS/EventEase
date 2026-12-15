@@ -1,5 +1,7 @@
 from functools import wraps
 
+from flask import request
+
 from flask_jwt_extended import get_jwt, verify_jwt_in_request
 
 from app.utils.responses import error_response
@@ -15,6 +17,9 @@ def role_required(*roles):
     def decorator(fn):
         @wraps(fn)
         def wrapper(*args, **kwargs):
+            # Allow CORS preflight requests through without auth.
+            if request.method == "OPTIONS":
+                return fn(*args, **kwargs)
             verify_jwt_in_request()
             claims = get_jwt()
             role = str(claims.get("role", "")).lower()

@@ -13,8 +13,8 @@ from app import create_app
 
 class TestConfig:
     TESTING = True
-    SECRET_KEY = "test-secret"
-    JWT_SECRET_KEY = "test-jwt-secret"
+    SECRET_KEY = "test-secret-key-at-least-32-characters-long"
+    JWT_SECRET_KEY = "test-jwt-secret-key-at-least-32-characters-long"
     FRONTEND_ORIGIN = "http://localhost:5173"
 
 

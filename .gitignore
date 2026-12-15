@@ -1,0 +1,26 @@
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Node
+node_modules/
+dist/
+build/
+*.local
+
+# Editors and OS
+.DS_Store
+*.swp
+.idea/
+.vscode/
+
+# Logs
+*.log
